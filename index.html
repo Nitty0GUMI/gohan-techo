@@ -1,0 +1,799 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1F8A5B">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<title>ごはん手帳</title>
+<meta name="description" content="食事を記録して、点数と改善ポイントで振り返るシンプルな食事手帳">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=Zen+Maru+Gothic:wght@500;700&display=swap">
+<style>
+/* Layout: one phone-width column. Sticky date bar, score ring first, advice and food suggestions, then the four meals, then a 7-day view. Adding food opens a bottom sheet. */
+:root{
+  --bg:#F3F6F2; --surface:#FFFFFF; --ink:#14312B; --ink2:#53695F; --line:#DCE5DE;
+  --leaf:#1F8A5B; --leaf-soft:#DCF0E5; --on-leaf:#FFFFFF;
+  --warn:#C84A27; --warn-soft:#FBE4DC; --amber:#A8700A; --amber-soft:#F8ECCB;
+  --font-head:"Zen Maru Gothic","Noto Sans JP",system-ui,sans-serif;
+  --font-body:"Noto Sans JP",system-ui,sans-serif;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0F1A17; --surface:#172622; --ink:#E6F1EC; --ink2:#9BB2A9; --line:#2A3D37;
+  --leaf:#4CC48C; --leaf-soft:#1B3A2F; --on-leaf:#08241A;
+  --warn:#F58A68; --warn-soft:#3D2420; --amber:#E3B04B; --amber-soft:#3A3018; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0F1A17; --surface:#172622; --ink:#E6F1EC; --ink2:#9BB2A9; --line:#2A3D37;
+  --leaf:#4CC48C; --leaf-soft:#1B3A2F; --on-leaf:#08241A;
+  --warn:#F58A68; --warn-soft:#3D2420; --amber:#E3B04B; --amber-soft:#3A3018; color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font-family:var(--font-body);font-size:15px;line-height:1.6}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);background:var(--bg);z-index:30}
+.wrap{max-width:560px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:0 72px}
+h1,h2,h3{font-family:var(--font-head);margin:0;font-weight:700;text-wrap:balance}
+h2{font-size:17px}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--leaf);outline-offset:2px}
+.muted{color:var(--ink2);font-size:13px}
+.bar{position:sticky;top:env(safe-area-inset-top,0px);z-index:20;background:var(--bg);display:flex;align-items:center;gap:8px;padding:10px 0}
+.bar .date{flex:1;text-align:center;font-family:var(--font-head);font-size:17px;font-weight:700}
+.bar .date small{display:block;font-family:var(--font-body);font-size:12px;font-weight:400;color:var(--ink2)}
+.ib{width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--surface);font-size:18px;line-height:1}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px;margin-top:12px}
+.card>h2{margin-bottom:10px}
+.hero{display:flex;gap:16px;align-items:center}
+.ring{position:relative;width:132px;height:132px;flex:none}
+.ring svg{width:100%;height:100%;transform:rotate(-90deg)}
+.ring .num{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:var(--font-head)}
+.ring .num b{font-size:34px;line-height:1}
+.ring .num span{font-size:11px;color:var(--ink2)}
+.kc{flex:1;min-width:0}
+.kc .big{font-family:var(--font-head);font-size:28px;font-weight:700;line-height:1.2}
+.kc .big small{font-size:13px;color:var(--ink2);font-weight:500}
+.track{height:8px;border-radius:4px;background:var(--line);overflow:hidden;margin-top:6px}
+.fill{height:100%;border-radius:4px;background:var(--leaf)}
+.fill.over{background:var(--warn)}
+.nut{display:grid;grid-template-columns:5.5em 1fr auto;gap:4px 10px;align-items:center;margin-top:14px}
+.nut .v{font-variant-numeric:tabular-nums;font-size:13px;color:var(--ink2);text-align:right}
+.nut .track{margin-top:0}
+.tip{display:flex;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+.tip:first-of-type{border-top:0;padding-top:0}
+.tag{flex:none;align-self:flex-start;min-width:5.6em;text-align:center;font-size:12px;font-weight:700;padding:2px 8px;border-radius:99px}
+.tag.ok{background:var(--leaf-soft);color:var(--leaf)}
+.tag.mid{background:var(--amber-soft);color:var(--amber)}
+.tag.bad{background:var(--warn-soft);color:var(--warn)}
+.tip p{margin:0;font-size:14px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{border:1px solid var(--line);background:var(--bg);border-radius:12px;padding:8px 12px;text-align:left;min-height:44px}
+.chip b{display:block;font-size:14px}
+.chip span{font-size:12px;color:var(--ink2)}
+.chip:hover{border-color:var(--leaf)}
+.meal{padding:0}
+.mh{display:flex;align-items:center;gap:8px;padding:14px 16px 8px}
+.mh h2{flex:1}
+.mh .muted{font-variant-numeric:tabular-nums}
+.add{border:0;background:var(--leaf);color:var(--on-leaf);border-radius:99px;padding:6px 14px;font-weight:700;min-height:36px}
+.row{display:flex;align-items:center;gap:8px;padding:8px 16px;border-top:1px solid var(--line)}
+.row .nm{flex:1;min-width:0}
+.row .nm b{font-weight:500;display:block;overflow-wrap:anywhere}
+.row .nm span{font-size:12px;color:var(--ink2)}
+.row .kc2{font-variant-numeric:tabular-nums;font-size:14px;white-space:nowrap}
+.step{display:flex;align-items:center;gap:2px}
+.step button{width:32px;height:32px;border-radius:8px;border:1px solid var(--line);background:var(--bg)}
+.empty{padding:6px 16px 14px;color:var(--ink2);font-size:13px}
+.week{display:flex;align-items:flex-end;gap:8px;height:120px;position:relative;margin-top:8px}
+.week .col{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%;gap:4px;min-width:0}
+.week .b{width:100%;max-width:34px;border-radius:6px 6px 2px 2px;background:var(--leaf)}
+.week .b.over{background:var(--warn)}
+.week .b.none{background:var(--line)}
+.week small{font-size:11px;color:var(--ink2)}
+.tline{position:absolute;left:0;right:0;border-top:2px dashed var(--ink2);opacity:.5}
+.shade{position:fixed;inset:0;background:rgba(8,20,16,.55);z-index:40;display:flex;align-items:flex-end;justify-content:center}
+.sheet{background:var(--surface);width:100%;max-width:560px;max-height:86%;border-radius:18px 18px 0 0;display:flex;flex-direction:column;padding-bottom:env(safe-area-inset-bottom,0px)}
+.sheet header{display:flex;align-items:center;gap:8px;padding:14px max(16px,env(safe-area-inset-left,0px)) 8px}
+.sheet header h2{flex:1}
+.sheet .body{overflow:auto;padding:0 max(16px,env(safe-area-inset-left,0px)) 16px}
+input,select{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px;width:100%;min-height:44px}
+.tabs{display:flex;gap:8px;margin:8px 0}
+.tabs button{flex:1;border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:8px;min-height:44px}
+.tabs button[aria-pressed="true"]{background:var(--leaf-soft);border-color:var(--leaf);color:var(--leaf);font-weight:700}
+.fr{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line);width:100%;background:none;border-left:0;border-right:0;border-bottom:0;text-align:left;color:inherit}
+.fr .nm{flex:1;min-width:0}
+.fr .nm b{font-weight:500}
+.fr .nm span{display:block;font-size:12px;color:var(--ink2)}
+.fr .k{font-variant-numeric:tabular-nums;font-size:14px;white-space:nowrap}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.grid label{display:block;font-size:13px;color:var(--ink2)}
+.grid .full{grid-column:1/-1}
+.primary{border:0;background:var(--leaf);color:var(--on-leaf);border-radius:12px;padding:12px 18px;font-weight:700;min-height:48px;width:100%;margin-top:14px}
+.ghost{border:1px solid var(--line);background:none;border-radius:12px;padding:10px 16px;min-height:44px}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(20px + env(safe-area-inset-bottom,0px));background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:99px;z-index:60;font-size:14px;max-width:90%}
+.note{font-size:12px;color:var(--ink2);margin-top:16px}
+@media (max-width:380px){.hero{flex-direction:column;align-items:stretch}.ring{align-self:center}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+.del{width:32px;height:32px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--warn);flex:none}
+.datewrap{flex:1;position:relative;text-align:center}
+.datebtn{width:100%;background:none;border:0;padding:0;font-family:var(--font-head);font-size:17px;font-weight:700;color:inherit}
+.datebtn small{display:block;font-family:var(--font-body);font-size:12px;font-weight:400;color:var(--ink2)}
+.todaybtn{border:1px solid var(--leaf);color:var(--leaf);background:var(--leaf-soft);border-radius:99px;padding:6px 12px;font-weight:700;min-height:36px;flex:none}
+.week .col.sel small:last-child{color:var(--leaf);font-weight:700}
+.week .b{height:auto}
+
+/* --- smartphone-first refinements --- */
+html{touch-action:manipulation;-webkit-text-size-adjust:100%}
+input,select{font-size:16px} /* 16px以上でiOSの自動ズームを防ぐ */
+.ib{width:48px;height:48px;font-size:20px}
+.add{min-height:44px;padding:8px 18px;font-size:15px}
+.step button{width:40px;height:40px;font-size:17px}
+.del{width:40px;height:40px;font-size:17px}
+.chip{min-height:52px;padding:10px 14px}
+.fr{padding:14px 0;min-height:56px}
+.row{padding-top:10px;padding-bottom:10px}
+.sheet{max-height:92dvh}
+.sheet::before{content:"";position:absolute;top:8px;left:50%;transform:translateX(-50%);width:44px;height:5px;border-radius:3px;background:var(--line)}
+.sheet{position:relative}
+.sheet header{padding-top:22px}
+.wrap{padding-bottom:104px}
+.quick{position:fixed;left:0;right:0;bottom:0;z-index:35;max-width:560px;margin:0 auto;display:flex;gap:8px;padding:10px max(12px,env(safe-area-inset-left,0px)) calc(10px + env(safe-area-inset-bottom,0px));background:var(--surface);border-top:1px solid var(--line);box-shadow:0 -4px 16px rgba(0,0,0,.06)}
+.quick button{flex:1;min-height:52px;border-radius:12px;border:1px solid var(--line);background:var(--bg);font-weight:700;font-size:14px;color:var(--ink)}
+.quick button:active{background:var(--leaf-soft);border-color:var(--leaf)}
+@media (max-width:480px){
+  .ring{width:110px;height:110px}
+  .ring .num b{font-size:29px}
+  .kc .big{font-size:24px}
+  .nut{grid-template-columns:4.6em 1fr auto}
+  .card{padding:14px}
+  .meal{padding:0}
+}
+</style>
+</head>
+<body>
+<div class="wrap"><div id="app"></div></div>
+<div id="layer"></div>
+<script>
+"use strict";
+const F=(cat,name,unit,kcal,p,f,c,fi,s)=>({cat,name,unit,kcal,p,f,c,fi,s});
+/* 1人前あたりの目安値(日本食品標準成分表をもとにした概算) */
+const FOODS=[
+F('主食','ごはん','茶碗1杯(150g)',252,3.8,0.5,55.7,0.5,0),
+F('主食','おにぎり(鮭)','1個',180,5,1,38,0.5,0.8),
+F('主食','食パン','6枚切1枚',158,5.6,2.6,28,1.4,0.8),
+F('主食','オートミール','30g',114,4,1.8,20,2.8,0),
+F('主食','グラノーラ','40g',180,3,7,28,2,0.1),
+F('主食','さつまいも','1/2本(100g)',132,1,0.2,31,2.8,0),
+F('主菜','卵(ゆで・焼き)','1個',91,7.4,6.2,0.2,0,0.2),
+F('主菜','納豆','1パック',90,7.4,4.5,5.4,3,0),
+F('主菜','冷奴','1/2丁(150g)',84,7.4,4.5,3,0.5,0),
+F('主菜','焼き鮭','1切れ',130,19,5,0.1,0,0.6),
+F('主菜','塩さば焼き','1切れ',250,22,17,0.1,0,1),
+F('主菜','刺身盛り合わせ','1人前',120,22,3,0,0,0.5),
+F('主菜','鶏むね肉(皮なし)蒸し','100g',108,22.3,1.5,0,0,0.1),
+F('主菜','サラダチキン','1個',115,25,1.5,0.5,0,1.2),
+F('主菜','ツナ缶(水煮)','1缶',60,13,0.5,0.1,0,0.4),
+F('主菜','鶏の唐揚げ','4個',280,17,18,10,0.3,1.2),
+F('主菜','豚の生姜焼き','1人前',300,20,20,10,1,1.8),
+F('主菜','ハンバーグ','1個',290,15,20,10,0.8,1.5),
+F('主菜','とんかつ','1枚',420,22,28,20,1,1.2),
+F('主菜','牛赤身ステーキ','150g',270,31,15,0.3,0,0.5),
+F('主菜','餃子','6個',270,10,15,24,1.5,1.5),
+F('副菜','野菜サラダ','1皿',30,1.5,0.2,6,2.5,0.1),
+F('副菜','ブロッコリー(ゆで)','70g',23,3,0.3,3,3.1,0),
+F('副菜','ほうれん草のおひたし','小鉢1つ',25,2.5,0.3,3,2,0.5),
+F('副菜','きのこソテー','小鉢1つ',40,3,1.5,6,3.5,0.5),
+F('副菜','枝豆','50g',68,6,3,5,2.5,0),
+F('副菜','ひじきの煮物','小鉢1つ',60,2,2.5,8,3,0.9),
+F('汁物','味噌汁','1杯',40,3,1.5,4,1,1.2),
+F('汁物','豚汁','1杯',130,7,7,10,2,1.6),
+F('汁物','わかめスープ','1杯',25,1.5,1,3,0.8,1.1),
+F('乳・果物','ヨーグルト(無糖)','100g',62,3.6,3,4.9,0,0.1),
+F('乳・果物','牛乳','200ml',134,6.6,7.6,9.6,0,0.2),
+F('乳・果物','バナナ','1本',86,1.1,0.2,22.5,1.1,0),
+F('乳・果物','りんご','1/2個',80,0.2,0.3,21.5,2,0),
+F('乳・果物','みかん','1個',45,0.7,0.1,11,0.7,0),
+F('麺・丼','ラーメン(醤油)','1杯',480,20,12,70,3,6),
+F('麺・丼','かけうどん','1杯',340,10,2,68,2.5,4.5),
+F('麺・丼','もりそば','1枚',300,12,2,60,3,1.5),
+F('麺・丼','ミートソースパスタ','1皿',600,22,16,90,4,3),
+F('麺・丼','カレーライス','1皿',700,18,22,105,3,3),
+F('麺・丼','牛丼(並)','1杯',650,20,22,95,2,2.5),
+F('麺・丼','親子丼','1杯',700,28,18,100,2,3.5),
+F('麺・丼','カップ麺','1個',350,9,14,48,2.5,5.5),
+F('麺・丼','サンドイッチ','1パック',300,12,14,32,1.5,1.8),
+F('間食','プロテインバー','1本',190,15,8,15,2,0.3),
+F('間食','プロテイン(水割り)','1杯',120,22,1.5,4,0,0.3),
+F('間食','素焼きアーモンド','10粒',70,2.3,6,2.5,1.2,0),
+F('間食','チョコレート','板チョコ半分',140,2,8,15,1,0.1),
+F('間食','ポテトチップス','1袋(60g)',335,3.2,21,32,2,0.5),
+F('間食','どら焼き','1個',230,4,2,50,1.5,0.3),
+F('飲み物','ブラックコーヒー','1杯',4,0.2,0,0.7,0,0),
+F('お酒','ビール','350ml',140,1,0,11,0,0),
+F('お酒','缶チューハイ','350ml',170,0,0,13,0,0)
+];
+const ALLFOODS=()=>FOODS.concat(S.custom||[]);
+const norm=s=>String(s).normalize('NFKC').toLowerCase().replace(/[\u3041-\u3096]/g,ch=>String.fromCharCode(ch.charCodeAt(0)+0x60));
+const ACT=[[1.2,'ほぼ座って過ごす'],[1.375,'軽い活動(通勤・家事)'],[1.55,'よく動く・運動週3〜5回'],[1.725,'ほぼ毎日しっかり運動']];
+const GOAL=[['lose','体重を減らす'],['keep','今の体重を保つ'],['gain','体重を増やす']];
+const MEALS=[['b','朝食'],['l','昼食'],['d','夕食'],['s','間食']];
+
+function targets(p){
+  const bmr=10*p.w+6.25*p.h-5*p.age+(p.sex==='m'?5:-161);
+  const adj=p.goal==='lose'?-0.15:p.goal==='gain'?0.1:0;
+  let kcal=Math.round(bmr*p.act*(1+adj)/10)*10;
+  kcal=Math.max(kcal,p.sex==='m'?1500:1200);
+  const pr=Math.round(p.w*(p.goal==='gain'?1.6:p.goal==='lose'?1.3:1.1));
+  const f=Math.round(kcal*0.25/9);
+  const c=Math.round((kcal-pr*4-f*9)/4);
+  return {kcal,p:pr,f,c,fi:p.sex==='m'?21:18,s:p.sex==='m'?7.5:6.5,bmr:Math.round(bmr)};
+}
+function sum(items){
+  const t={kcal:0,p:0,f:0,c:0,fi:0,s:0};
+  for(const i of items){for(const k in t)t[k]+=(i[k]||0)*i.n}
+  return t;
+}
+const r1=x=>Math.round(x*10)/10;
+function walkMin(kcal,w){return Math.max(1,Math.round(kcal/(0.061*w)))}
+
+/* 100点満点: カロリー40 / たんぱく質20 / 脂質10 / 炭水化物10 / 食物繊維10 / 塩分10 */
+function score(t,g,w){
+  const parts=[];
+  const lvl=(pt,mx)=>pt/mx>=0.8?'ok':pt/mx>=0.5?'mid':'bad';
+  const r=t.kcal/g.kcal, diff=Math.round(Math.abs(t.kcal-g.kcal));
+  let pk=40; if(r<0.9)pk=40-(0.9-r)*100; else if(r>1.1)pk=40-(r-1.1)*100;
+  pk=Math.max(0,Math.round(pk));
+  let m;
+  if(r>1.1)m='目標より'+diff+'kcal多めです。歩くと約'+walkMin(diff,w)+'分で消費できます。';
+  else if(r>=0.9)m='目標カロリーの範囲内です。この調子です。';
+  else m='目標まであと'+diff+'kcal食べられます。';
+  parts.push({label:'カロリー',pt:pk,mx:40,lv:lvl(pk,40),msg:m});
+  const pp=Math.round(Math.min(1,t.p/g.p)*20);
+  parts.push({label:'たんぱく質',pt:pp,mx:20,lv:lvl(pp,20),
+    msg:t.p>=g.p?'たんぱく質は足りています。':'たんぱく質があと約'+Math.ceil(g.p-t.p)+'g足りません。卵・納豆・魚・肉・豆腐が手軽です。'});
+  const fr=t.kcal>0?t.f*9/t.kcal*100:0, cr=t.kcal>0?t.c*4/t.kcal*100:0;
+  const rng=(v,lo,hi)=>v<lo?lo-v:v>hi?v-hi:0;
+  const fp=Math.max(0,Math.round(10-rng(fr,20,30)*0.8));
+  parts.push({label:'脂質',pt:fp,mx:10,lv:lvl(fp,10),
+    msg:fr>30?'脂質が多めです(エネルギーの'+Math.round(fr)+'%)。揚げ物や脂身を少し控えましょう。':fr<20?'脂質が少なめです('+Math.round(fr)+'%)。魚や卵、ナッツで補えます。':'脂質のバランスは良好です。'});
+  const cp=Math.max(0,Math.round(10-rng(cr,50,65)*0.8));
+  parts.push({label:'炭水化物',pt:cp,mx:10,lv:lvl(cp,10),
+    msg:cr>65?'炭水化物が多めです(エネルギーの'+Math.round(cr)+'%)。主食の量を少し減らし、おかずを増やしましょう。':cr<50?'炭水化物が少なめです('+Math.round(cr)+'%)。主食をしっかりとりましょう。':'炭水化物のバランスは良好です。'});
+  const fb=Math.round(Math.min(1,t.fi/g.fi)*10);
+  parts.push({label:'食物繊維',pt:fb,mx:10,lv:lvl(fb,10),
+    msg:t.fi>=g.fi?'食物繊維は足りています。':'食物繊維があと約'+Math.ceil(g.fi-t.fi)+'g足りません。野菜・きのこ・海藻・納豆を足しましょう。'});
+  const sp=t.s<=g.s?10:Math.max(0,Math.round(10-(t.s/g.s-1)*20));
+  parts.push({label:'塩分',pt:sp,mx:10,lv:lvl(sp,10),
+    msg:t.s<=g.s?'塩分は目安内です。':'塩分が約'+r1(t.s-g.s)+'g多めです。汁物やラーメンのスープを残すと減らせます。'});
+  return {total:parts.reduce((a,x)=>a+x.pt,0),parts};
+}
+
+function recommend(t,g,items){
+  const rem=g.kcal-t.kcal, budget=rem>0?Math.min(rem,450):100;
+  const gp=Math.max(0,g.p-t.p), gf=Math.max(0,g.fi-t.fi), saltHigh=t.s>=g.s*0.9;
+  const eaten=new Set(items.map(i=>i.name));
+  const out=[];
+  for(const f of ALLFOODS()){
+    if(f.cat==='お酒'||(f.cat==='間食'&&f.p<10)||f.kcal>budget||eaten.has(f.name))continue;
+    const vp=Math.min(f.p,gp), vf=Math.min(f.fi,gf);
+    const sc=vp*3+vf*6-f.kcal*0.02-f.s*(saltHigh?6:1.5)-(t.f>g.f?f.f*0.3:0);
+    if(sc<=0||vp+vf<1)continue;
+    out.push({f,sc,why:vp*3>=vf*6?'たんぱく質 +'+r1(f.p)+'g':'食物繊維 +'+r1(f.fi)+'g'});
+  }
+  out.sort((a,b)=>b.sc-a.sc);
+  return out.slice(0,5);
+}
+
+const $=(s,r=document)=>r.querySelector(s);
+function h(tag,attrs,...kids){
+  const e=document.createElement(tag);
+  for(const k in (attrs||{})){const v=attrs[k];
+    if(k==='class')e.className=v;
+    else if(k.slice(0,2)==='on')e.addEventListener(k.slice(2),v);
+    else if(v!==false&&v!=null)e.setAttribute(k,v);}
+  for(const c of kids.flat()){if(c==null||c===false)continue;e.append(c.nodeType?c:document.createTextNode(String(c)))}
+  return e;
+}
+const pad=n=>String(n).padStart(2,'0');
+const ymd=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const parse=s=>{const a=s.split('-');return new Date(+a[0],+a[1]-1,+a[2])};
+const addDays=(s,n)=>{const d=parse(s);d.setDate(d.getDate()+n);return ymd(d)};
+const WD=['日','月','火','水','木','金','土'];
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+
+const S={date:ymd(new Date()),profile:null,days:{},steps:{},custom:[],weights:{},pregDays:{},loaded:false,mode:'local',note:'',settings:false};
+let col=null, chain=Promise.resolve();
+
+function saveLocal(){try{localStorage.setItem('gohan_v1',JSON.stringify({profile:S.profile,days:S.days,steps:S.steps,custom:S.custom,weights:S.weights,pregDays:S.pregDays}))}catch(e){}}
+function persist(id,data){
+  saveLocal();
+  if(col){chain=chain.then(()=>col.doc(id).set(data)).catch(()=>{S.note='クラウドへの保存に失敗しました。この端末には保存されています。';render()})}
+}
+const saveDay=()=>persist('d-'+S.date,{items:S.days[S.date]||[],steps:S.steps[S.date]||0});
+const saveProfile=()=>persist('profile',S.profile);
+const saveWeights=()=>persist('weights',{map:S.weights});
+const savePregDays=()=>persist('pregdays',{map:S.pregDays});
+
+async function load(){
+  try{const lc=JSON.parse(localStorage.getItem('gohan_v1')||'{}');S.profile=lc.profile||null;S.days=lc.days||{};S.steps=lc.steps||{};S.custom=lc.custom||[];S.weights=lc.weights||{};S.pregDays=lc.pregDays||{}}catch(e){}
+  try{
+    if(window.claude&&window.claude.use){
+      const [db,user]=await Promise.all([claude.use('db'),claude.use('user')]);
+      const id=user?await user.id():null;
+      if(db&&id){
+        const c=db.collection('data/users/'+id);
+        const snap=await Promise.race([c.get(),new Promise((_,rej)=>setTimeout(()=>rej(new Error('timeout')),8000))]);
+        col=c;S.mode='db';
+        if(snap.docs.length){
+          S.profile=null;S.days={};S.steps={};
+          snap.docs.forEach(d=>{const x=d.data()||{};
+            if(d.id==='profile')S.profile=x;
+            else if(d.id==='custom')S.custom=x.list||[];
+            else if(d.id==='weights')S.weights=x.map||{};
+            else if(d.id==='pregdays')S.pregDays=x.map||{};
+            else if(d.id.slice(0,2)==='d-'){S.days[d.id.slice(2)]=x.items||[];if(x.steps)S.steps[d.id.slice(2)]=x.steps}});
+        }else{
+          if(S.profile)saveProfile();
+          if(S.custom&&S.custom.length)chain=chain.then(()=>col.doc('custom').set({list:S.custom}));
+          if(S.weights&&Object.keys(S.weights).length)chain=chain.then(()=>col.doc('weights').set({map:S.weights}));
+          for(const k in S.days){chain=chain.then(()=>col.doc('d-'+k).set({items:S.days[k],steps:S.steps[k]||0}))}
+        }
+      }
+    }
+  }catch(e){}
+  S.loaded=true;render();
+  if(!window._swipe){window._swipe=1;let sx=0,sy=0;
+    document.addEventListener('touchstart',e=>{sx=e.touches[0].clientX;sy=e.touches[0].clientY},{passive:true});
+    document.addEventListener('touchend',e=>{
+      if(!S.profile||S.settings||document.querySelector('.sheet'))return;
+      const dx=e.changedTouches[0].clientX-sx,dy=e.changedTouches[0].clientY-sy;
+      if(Math.abs(dx)>70&&Math.abs(dy)<50){S.date=addDays(S.date,dx<0?1:-1);render();window.scrollTo(0,0)}
+    },{passive:true});}
+}
+
+function toast(msg){
+  const t=$('#toast')||h('div',{id:'toast',class:'toast',role:'status'});
+  t.textContent=msg;document.body.append(t);
+  clearTimeout(toast.t);toast.t=setTimeout(()=>t.remove(),1800);
+}
+
+function ringSVG(pt,color){
+  const C=326.7,off=C*(1-pt/100);
+  return '<svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="52" fill="none" stroke="var(--line)" stroke-width="10"/>'+
+  '<circle cx="60" cy="60" r="52" fill="none" stroke="'+color+'" stroke-width="10" stroke-linecap="round" stroke-dasharray="'+C+'" stroke-dashoffset="'+off.toFixed(1)+'"/></svg>';
+}
+
+function dateBar(){
+  const d=parse(S.date), today=ymd(new Date());
+  const picker=h('input',{type:'date',value:S.date,'aria-label':'日付を選択',style:'position:absolute;width:1px;height:1px;opacity:0;pointer-events:none',onchange:e=>{if(e.target.value){S.date=e.target.value;render()}}});
+  return h('div',{class:'bar'},
+    h('button',{class:'ib','aria-label':'前の日',onclick:()=>{S.date=addDays(S.date,-1);render()}},'‹'),
+    h('div',{class:'datewrap'},picker,
+      h('button',{class:'datebtn','aria-label':'日付を選ぶ',onclick:()=>{try{picker.showPicker()}catch(e){picker.focus()}}},
+        (d.getMonth()+1)+'月'+d.getDate()+'日('+WD[d.getDay()]+')',
+        h('small',null,S.date===today?'今日':S.date>today?'これから':'過去の記録'))),
+    S.date!==today?h('button',{class:'todaybtn',onclick:()=>{S.date=today;render()}},'今日'):null,
+    h('button',{class:'ib','aria-label':'次の日',onclick:()=>{S.date=addDays(S.date,1);render()}},'›'),
+    h('button',{class:'ib','aria-label':'目標の設定',onclick:()=>{S.settings=true;render()}},'⚙'));
+}
+
+function bar(label,val,tgt,unit,over){
+  const pct=Math.min(100,tgt?val/tgt*100:0);
+  return [h('span',{class:'muted'},label),
+    h('div',{class:'track'},h('div',{class:'fill'+(over?' over':''),style:'width:'+pct+'%'})),
+    h('span',{class:'v'},r1(val)+' / '+r1(tgt)+unit)];
+}
+
+function summaryCard(g,t,sc,items,burn){
+  const has=items.length>0;
+  const color=!has?'var(--line)':sc.total>=80?'var(--leaf)':sc.total>=60?'var(--amber)':'var(--warn)';
+  const ring=h('div',{class:'ring'});
+  ring.innerHTML=ringSVG(has?sc.total:0,color);
+  ring.append(h('div',{class:'num'},h('b',null,has?sc.total:'-'),h('span',null,'今日の点数')));
+  const rem=g.kcal-t.kcal;
+  const meals=new Set(items.map(i=>i.meal)).size;
+  return h('section',{class:'card'},
+    h('div',{class:'hero'},ring,
+      h('div',{class:'kc'},
+        h('div',{class:'big'},Math.round(t.kcal),h('small',null,' / '+g.kcal+' kcal')),
+        h('div',{class:'track'},h('div',{class:'fill'+(rem<0?' over':''),style:'width:'+Math.min(100,t.kcal/g.kcal*100)+'%'})),
+        h('p',{class:'muted',style:'margin:6px 0 0'},rem>=0?'あと '+Math.round(rem)+' kcal':Math.round(-rem)+' kcal オーバー'),burn?h('p',{class:'muted',style:'margin:2px 0 0'},'基本 '+(g.kcal-burn)+' + 歩行 '+burn+' kcal'):null)),
+    h('div',{class:'nut'},
+      bar('たんぱく質',t.p,g.p,'g',false),bar('脂質',t.f,g.f,'g',t.f>g.f*1.15),
+      bar('炭水化物',t.c,g.c,'g',t.c>g.c*1.15),bar('食物繊維',t.fi,g.fi,'g',false),
+      bar('塩分',t.s,g.s,'g',t.s>g.s)),
+    has&&meals<3?h('p',{class:'muted',style:'margin:12px 0 0'},'まだ'+meals+'食分の記録です。1日分そろうと点数が正確になります。'):null);
+}
+
+function adviceCard(sc){
+  const order={bad:0,mid:1,ok:2};
+  const ps=sc.parts.slice().sort((a,b)=>order[a.lv]-order[b.lv]);
+  return h('section',{class:'card'},h('h2',null,'今日の改善ポイント'),
+    ps.map(p=>h('div',{class:'tip'},
+      h('span',{class:'tag '+p.lv},p.label+' '+p.pt+'/'+p.mx),
+      h('p',null,p.msg))));
+}
+
+function recCard(recs,g,t){
+  const rem=g.kcal-t.kcal;
+  return h('section',{class:'card'},h('h2',null,'次におすすめの食べ物'),
+    h('p',{class:'muted',style:'margin:-4px 0 10px'},rem>0?'不足している栄養を、残りカロリーの範囲で選びました。':'目標を超えているため、低カロリーで足りない栄養をとれるものです。'),
+    recs.length?h('div',{class:'chips'},recs.map(r=>h('button',{class:'chip',onclick:()=>openSheet(null,r.f)},
+      h('b',null,r.f.name),h('span',null,r.f.unit+'・'+r.f.kcal+'kcal・'+r.why)))):
+      h('p',{class:'muted',style:'margin:0'},'いまの記録では、追加で強くすすめるものはありません。'));
+}
+
+function mealsCard(items){
+  return MEALS.map(m=>{
+    const its=items.filter(i=>i.meal===m[0]);
+    const k=Math.round(its.reduce((a,i)=>a+i.kcal*i.n,0));
+    return h('section',{class:'card meal'},
+      h('div',{class:'mh'},h('h2',null,m[1]),h('span',{class:'muted'},k+' kcal'),
+        h('button',{class:'add',onclick:()=>openSheet(m[0])},'＋ 追加')),
+      its.length?its.map(i=>h('div',{class:'row'},
+        h('div',{class:'nm'},h('b',null,i.name),h('span',null,i.unit+' × '+i.n)),
+        h('span',{class:'kc2'},Math.round(i.kcal*i.n)+' kcal'),
+        h('div',{class:'step'},
+          h('button',{'aria-label':i.name+'を減らす',onclick:()=>chg(i.id,-0.5)},'−'),
+          h('button',{'aria-label':i.name+'を増やす',onclick:()=>chg(i.id,0.5)},'＋')),
+        h('button',{class:'del','aria-label':i.name+'を削除',onclick:()=>delItem(i.id)},'×'))):
+        h('p',{class:'empty'},'まだ記録がありません'));
+  });
+}
+const BABY=[[8,'約1g'],[10,'約4g'],[12,'約14g'],[14,'約43g'],[16,'約100g'],[18,'約190g'],[20,'約300g'],[22,'約430g'],[24,'約600g'],[26,'約760g'],[28,'約1,000g'],[30,'約1,300g'],[32,'約1,700g'],[34,'約2,100g'],[36,'約2,600g'],[38,'約3,000g'],[40,'約3,400g']];
+function pregInfo(dateStr){
+  const p=S.profile;
+  if(!p||!p.preg||!p.due||!p.preW)return null;
+  const lmp=parse(p.due);lmp.setDate(lmp.getDate()-280);
+  const diff=Math.floor((parse(dateStr)-lmp)/86400000);
+  if(diff<0||diff>308)return null;
+  const week=Math.floor(diff/7), day=diff%7;
+  const tri=week<14?0:week<28?1:2;
+  const bmi=p.preW/Math.pow(p.h/100,2);
+  const range=bmi<18.5?[12,15]:bmi<25?[10,13]:bmi<30?[7,10]:[0,5];
+  const f=Math.pow(Math.min(1,week/40),1.5);
+  const baby=BABY.filter(b=>b[0]<=week).pop();
+  return {week,day,month:Math.min(10,Math.floor(diff/28)+1),tri,kcalAdd:[50,250,450][tri],
+    range,recLo:range[0]*f,recHi:range[1]*f,bmi,restDays:280-diff,baby:baby?baby[1]:'まだとても小さい時期'};
+}
+function pregCard(pi){
+  const names=['初期','中期','後期'];
+  return h('section',{class:'card'},h('h2',null,'妊娠の記録'),
+    h('p',{style:'margin:0 0 6px'},'妊娠 '+pi.month+' か月・'+pi.week+' 週 '+pi.day+' 日（'+names[pi.tri]+'）　出産予定日まであと '+pi.restDays+' 日'),
+    h('p',{class:'muted',style:'margin:0 0 6px'},'赤ちゃんの推定体重の目安は '+pi.baby+' くらい。今の時期は目標カロリーに +'+pi.kcalAdd+' kcal しています（厚労省の目安）。'),
+    h('p',{class:'muted',style:'margin:0 0 6px'},'体重増加の目安：妊娠前BMI '+r1(pi.bmi)+' では出産までに +'+pi.range[0]+'〜'+pi.range[1]+' kg、今の週だと +'+r1(pi.recLo)+'〜'+r1(pi.recHi)+' kg くらいが目安です（体重カードで現在値と比べられます）。'),
+    h('p',{class:'muted',style:'margin:0'},'気をつけたいもの：お酒は避ける、カフェインは控えめに、生もの（生魚・生肉・ナチュラルチーズなど）とレバーなどビタミンAのとりすぎ、大型魚の食べすぎには注意。葉酸・鉄・カルシウムを意識しましょう。これは一般的な目安で、主治医の指示が優先です。'));
+}
+function pregNutCard(pi){
+  const cur=S.pregDays[S.date]||{fol:0,fe:0,ca:0,water:0,caf:0};
+  const feT=pi.tri===0?9:16;
+  const chips=[['葉酸サプリ',{fol:400}],['鉄サプリ',{fe:10}],['牛乳 200ml',{ca:220,water:200}],['水 200ml',{water:200}],['コーヒー 1杯',{caf:90,water:150}]];
+  const add=delta=>{const d=Object.assign({fol:0,fe:0,ca:0,water:0,caf:0},S.pregDays[S.date]);for(const k in delta)d[k]=Math.round(((d[k]||0)+delta[k])*10)/10;S.pregDays[S.date]=d;savePregDays();render()};
+  const fld=(id,label,val,unit)=>h('div',null,h('label',{for:id},label+'('+unit+')'),h('input',{id,type:'number',inputmode:'decimal',min:'0',step:'any',value:val||''}));
+  const form=h('form',{onsubmit:e=>{
+    e.preventDefault();
+    const g=id=>Math.max(0,parseFloat($('#'+id).value)||0);
+    S.pregDays[S.date]={fol:g('nf'),fe:g('nfe'),ca:g('nca'),water:g('nwa'),caf:g('ncf')};
+    savePregDays();render();toast('妊娠向け栄養素を記録しました');
+  }},
+    h('div',{class:'grid'},fld('nf','葉酸',cur.fol,'µg'),fld('nfe','鉄',cur.fe,'mg'),fld('nca','カルシウム',cur.ca,'mg'),fld('nwa','水分',cur.water,'ml'),fld('ncf','カフェイン',cur.caf,'mg')),
+    h('button',{class:'primary',type:'submit'},'保存する'));
+  const items=S.days[S.date]||[];
+  const alc=items.some(i=>i.name==='ビール'||i.name==='缶チューハイ');
+  return h('section',{class:'card'},h('h2',null,'妊娠中に意識したい栄養素'),
+    h('div',{class:'nut'},
+      bar('葉酸',cur.fol,480,'µg',false),bar('鉄',cur.fe,feT,'mg',false),
+      bar('カルシウム',cur.ca,650,'mg',false),bar('水分',cur.water,2000,'ml',false),
+      bar('カフェイン',cur.caf,200,'mg',cur.caf>200)),
+    cur.caf>200?h('p',{style:'margin:8px 0 0;color:var(--warn)'},'カフェインが目安の上限（200mg）を超えています。今日はここまでにしましょう。'):null,
+    alc?h('p',{style:'margin:8px 0 0;color:var(--warn)'},'今日の食事にお酒が含まれています。妊娠中は避けましょう。'):null,
+    h('p',{class:'muted',style:'margin:10px 0 6px'},'クイック追加（タップで加算）'),
+    h('div',{class:'chips'},chips.map(c=>h('button',{class:'chip',onclick:()=>add(c[1])},h('b',null,c[0])))),
+    h('div',{style:'margin-top:10px'},form),
+    S.pregDays[S.date]?h('button',{class:'ghost',style:'margin-top:8px',onclick:()=>{delete S.pregDays[S.date];savePregDays();render()}},'この日の栄養素記録を消す'):null,
+    h('p',{class:'muted',style:'margin:8px 0 0'},'目標は食事摂取基準の目安です。サプリの量は製品表示に合わせて手入力で調整してください。'));
+}
+function weightEntries(){return Object.keys(S.weights).sort().map(d=>({d,w:S.weights[d]})).filter(e=>e.w>0)}
+function latestWeight(upto){
+  const es=weightEntries().filter(e=>e.d<=upto);
+  return es.length?es[es.length-1]:null;
+}
+function weightCard(){
+  const es=weightEntries(), cur=latestWeight(S.date), tw=S.profile.tw||null, pi=pregInfo(S.date);
+  const inp=h('input',{id:'wt',type:'number',inputmode:'decimal',min:'25',max:'250',step:'0.1',value:S.weights[S.date]||'',placeholder:'例: 65.0','aria-label':'この日の体重(kg)'});
+  const form=h('form',{onsubmit:e=>{
+    e.preventDefault();
+    if(inp.value.trim()===''){delete S.weights[S.date];saveWeights();render();toast('体重の記録を消しました');return}
+    const v=Math.round(parseFloat(inp.value)*10)/10;
+    if(!(v>=25&&v<=250)){toast('体重を確認してください');return}
+    S.weights[S.date]=v;saveWeights();render();toast('体重を記録しました');
+    try{if(navigator.vibrate)navigator.vibrate(10)}catch(err){}
+  }},
+    h('div',{style:'display:flex;gap:8px'},inp,h('button',{class:'add',type:'submit',style:'min-width:76px;min-height:44px'},'記録')));
+  const kids=[h('h2',null,'体重'),form];
+  if(cur){
+    const prev=es.filter(e=>e.d<cur.d).pop(), first=es[0];
+    const bmi=cur.w/Math.pow(S.profile.h/100,2);
+    const last7=es.filter(e=>e.d<=S.date).slice(-7);
+    const avg7=last7.reduce((a,e)=>a+e.w,0)/last7.length;
+    const fmt=(x,unit)=> (x>0?'+':'')+r1(x)+unit;
+    const lines=['直近 '+r1(cur.w)+' kg（'+cur.d+'）・BMI '+r1(bmi)];
+    if(prev)lines.push('前回比 '+fmt(cur.w-prev.w,' kg'));
+    if(first&&first.d!==cur.d)lines.push('記録開始から '+fmt(cur.w-first.w,' kg'));
+    if(last7.length>=2)lines.push('直近'+last7.length+'回の平均 '+r1(avg7)+' kg');
+    if(pi&&cur){
+      const gain=r1(cur.w-S.profile.preW);
+      const st=gain<pi.recLo-0.05?'目安より少なめです。':gain>pi.recHi+0.05?'目安より多めです。':'目安の範囲内です。';
+      lines.push('妊娠前から '+(gain>0?'+':'')+gain+' kg（今週の目安 +'+r1(pi.recLo)+'〜'+r1(pi.recHi)+' kg）— '+st);
+    }
+    if(tw&&!pi){
+      const rest=r1(cur.w-tw);
+      if(Math.abs(rest)<0.05)lines.push('目標体重に到達しています。お見事です。');
+      else{
+        lines.push('目標 '+r1(tw)+' kg まであと '+r1(Math.abs(rest))+' kg');
+        /* 直近14日(記録ベース)のペースから到達見込みを推定 */
+        const recent=es.filter(e=>e.d<=S.date).slice(-14);
+        if(recent.length>=2){
+          const days=(parse(recent[recent.length-1].d)-parse(recent[0].d))/86400000;
+          if(days>=3){
+            const perDay=(recent[recent.length-1].w-recent[0].w)/days;
+            if(perDay!==0&&(rest>0)===(perDay<0)){
+              const eta=Math.round(Math.abs(rest/perDay));
+              if(eta<=730){const ed=new Date();ed.setDate(ed.getDate()+eta);lines.push('今のペース（週 '+r1(Math.abs(perDay)*7)+' kg'+(perDay<0?'減':'増')+'）だと、約'+eta+'日後（'+(ed.getMonth()+1)+'月'+ed.getDate()+'日ごろ）に目標到達の見込みです。')}
+            }else lines.push('直近のペースは目標と逆向きです。焦らず食事の点数から立て直しましょう。');
+          }
+        }
+      }
+    }else lines.push('目標体重は設定（⚙）から登録できます。');
+    kids.push(h('p',{class:'muted',style:'margin:8px 0 0'},lines.join('　')));
+    if(es.length>=2){
+      const recent=es.slice(-30), ws=recent.map(e=>e.w);
+      let lo=Math.min(...ws), hi=Math.max(...ws);
+      if(tw){lo=Math.min(lo,tw);hi=Math.max(hi,tw)}
+      if(hi-lo<1){hi+=0.5;lo-=0.5}
+      const W=320,H=84,pad2=6;
+      const X=i=>recent.length===1?W/2:pad2+i*(W-pad2*2)/(recent.length-1);
+      const Y=w=>H-pad2-((w-lo)/(hi-lo))*(H-pad2*2);
+      const pts=recent.map((e,i)=>X(i).toFixed(1)+','+Y(e.w).toFixed(1)).join(' ');
+      let svg='<svg viewBox="0 0 '+W+' '+H+'" style="width:100%;height:auto;display:block" aria-hidden="true">';
+      if(tw)svg+='<line x1="0" x2="'+W+'" y1="'+Y(tw).toFixed(1)+'" y2="'+Y(tw).toFixed(1)+'" stroke="var(--amber)" stroke-width="1.5" stroke-dasharray="4 3"/>';
+      svg+='<polyline points="'+pts+'" fill="none" stroke="var(--leaf)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>';
+      recent.forEach((e,i)=>{svg+='<circle cx="'+X(i).toFixed(1)+'" cy="'+Y(e.w).toFixed(1)+'" r="3" fill="var(--leaf)"/>'});
+      svg+='</svg>';
+      const chart=h('div',{style:'margin-top:8px'});chart.innerHTML=svg;kids.push(chart);
+      kids.push(h('p',{class:'muted',style:'margin:2px 0 0'},'直近'+recent.length+'回の推移（'+r1(hi)+'〜'+r1(lo)+' kg）'+(tw?'・破線は目標体重':'')));
+    }
+  }else{
+    kids.push(h('p',{class:'muted',style:'margin:8px 0 0'},'毎朝同じ条件（起床後・トイレのあとなど）で測ると、変化が見やすくなります。記録するとグラフと目標までの見込みが出ます。'));
+  }
+  return h('section',{class:'card'},...kids);
+}
+/* 歩数→消費カロリー: 歩幅=身長×0.45、正味の歩行消費=体重×距離km×0.5 */
+function walkKcal(steps,p){return Math.round(p.w*(steps*p.h*0.45/100/1000)*0.5)}
+function stepsCard(steps,burn){
+  const km=steps*S.profile.h*0.45/100/1000;
+  const inp=h('input',{id:'st',type:'number',inputmode:'numeric',min:'0',max:'100000',step:'1',value:steps||'',placeholder:'例: 8000','aria-label':'この日の歩数'});
+  return h('form',{class:'card',onsubmit:e=>{
+    e.preventDefault();
+    if(inp.value.trim()===''){delete S.steps[S.date];saveDay();render();toast('歩数をクリアしました');return}
+    const v=Math.round(parseFloat(inp.value));
+    if(!(v>=0&&v<=100000)){toast('歩数を確認してください');return}
+    S.steps[S.date]=v;saveDay();render();toast('歩数を記録しました');
+  }},
+    h('h2',null,'歩数'),
+    h('div',{style:'display:flex;gap:8px'},inp,h('button',{class:'add',type:'submit',style:'min-width:76px;min-height:44px'},'記録')),
+    h('p',{class:'muted',style:'margin:8px 0 0'},steps?
+      '約'+r1(km)+'km歩いて、約'+burn+'kcal消費しました。この分だけ食べられる量が増えています。':
+      '1日の終わりに歩数を入力すると、消費カロリーが目標に加算されます。スマホのヘルスケアや歩数計アプリの数字を入力してください。'));
+}
+function delItem(id){S.days[S.date]=(S.days[S.date]||[]).filter(x=>x.id!==id);saveDay();render();toast('削除しました')}
+function chg(id,d){
+  const arr=S.days[S.date]||[];const i=arr.find(x=>x.id===id);if(!i)return;
+  i.n=Math.round((i.n+d)*10)/10;
+  if(i.n<=0)S.days[S.date]=arr.filter(x=>x.id!==id);
+  saveDay();render();
+}
+
+function weekCard(g){
+  const days=[];for(let i=6;i>=0;i--)days.push(addDays(S.date,-i));
+  const ks=days.map(d=>{const a=S.days[d]||[];return a.length?Math.round(sum(a).kcal):0});
+  const top=Math.max(g.kcal*1.3,...ks,1), H=78;
+  const wrap=h('div',{class:'week'});
+  wrap.append(h('div',{class:'tline',style:'bottom:'+(22+g.kcal/top*H)+'px'}));
+  days.forEach((d,i)=>{
+    const k=ks[i];
+    wrap.append(h('div',{class:'col'+(d===S.date?' sel':''),role:'button',tabindex:'0',title:d+'を表示',style:'cursor:pointer',
+      onclick:()=>{S.date=d;render()}},
+      h('small',null,k||''),
+      h('div',{class:'b'+(!k?' none':k>(g.kcal+walkKcal(S.steps[d]||0,S.profile))*1.1?' over':''),style:'height:'+Math.max(4,Math.round(k/top*H))+'px'}),
+      h('small',null,parse(d).getDate()+'日')));
+  });
+  const logged=ks.filter(Boolean);
+  const avg=logged.length?Math.round(logged.reduce((a,b)=>a+b,0)/logged.length):0;
+  return h('section',{class:'card'},h('h2',null,'この7日間のカロリー'),wrap,
+    h('p',{class:'muted',style:'margin:10px 0 0'},logged.length?'記録した日の平均は '+avg+' kcal(目標 '+g.kcal+' kcal)。破線が目標です。日をタップするとその日に移動します。':'記録するとここに推移が表示されます。'));
+}
+
+function addItem(food,meal){
+  const it={id:uid(),meal,name:food.name,unit:food.unit,n:1,kcal:food.kcal,p:food.p||0,f:food.f||0,c:food.c||0,fi:food.fi||0,s:food.s||0};
+  (S.days[S.date]=S.days[S.date]||[]).push(it);
+  saveDay();render();
+  toast(food.name+'を'+MEALS.find(m=>m[0]===meal)[1]+'に追加しました');
+  try{if(navigator.vibrate)navigator.vibrate(10)}catch(e){}
+}
+function closeSheet(){if(window._sheetEsc){document.removeEventListener('keydown',window._sheetEsc);window._sheetEsc=null}$('#layer').replaceChildren()}
+function freq(){
+  const c={};
+  for(const d in S.days)for(const i of S.days[d])c[i.name]=(c[i.name]||0)+1;
+  return Object.keys(c).sort((a,b)=>c[b]-c[a]).map(n=>ALLFOODS().find(f=>f.name===n)).filter(Boolean).slice(0,6);
+}
+function openSheet(meal,food){
+  const layer=$('#layer');layer.replaceChildren();
+  const shade=h('div',{class:'shade',onclick:e=>{if(e.target===shade)closeSheet()}});
+  const sheet=h('div',{class:'sheet',role:'dialog','aria-modal':'true'});
+  shade.append(sheet);layer.append(shade);
+  const head=t=>h('header',null,h('h2',null,t),h('button',{class:'ib','aria-label':'閉じる',onclick:closeSheet},'×'));
+  if(food&&!meal){
+    sheet.append(head(food.name+'を追加'),h('div',{class:'body'},
+      h('p',{class:'muted',style:'margin:0 0 10px'},food.unit+'・'+food.kcal+'kcal。どの食事に入れますか。'),
+      h('div',{class:'grid'},MEALS.map(m=>h('button',{class:'ghost',onclick:()=>{addItem(food,m[0]);closeSheet()}},m[1])))));
+    return;
+  }
+  const mName=MEALS.find(m=>m[0]===meal)[1];
+  let tab='search',q='';
+  const body=h('div',{class:'body'});
+  sheet.append(head(mName+'に追加'),body);
+  const list=h('div');
+  function foodRow(f){
+    return h('button',{class:'fr',onclick:()=>addItem(f,meal)},
+      h('div',{class:'nm'},h('b',null,f.name),h('span',null,f.unit+'・P'+r1(f.p)+' F'+r1(f.f)+' C'+r1(f.c))),
+      h('span',{class:'k'},f.kcal+' kcal'),h('span',{class:'tag ok','aria-hidden':'true'},'追加'));
+  }
+  function fill(){
+    list.replaceChildren();
+    const k=q.trim();
+    if(!k){
+      const fq=freq();
+      if(fq.length){list.append(h('p',{class:'muted',style:'margin:10px 0 0'},'よく食べるもの'),...fq.map(foodRow))}
+      let cat='';
+      ALLFOODS().forEach(f=>{if(f.cat!==cat){cat=f.cat;list.append(h('p',{class:'muted',style:'margin:14px 0 0'},cat))}list.append(foodRow(f))});
+    }else{
+      const ks=k.split(/\s+/).map(norm).filter(Boolean);
+      const hit=ALLFOODS().filter(f=>{const hay=norm(f.name+' '+f.cat);return ks.every(x=>hay.indexOf(x)>=0)});
+      list.append(...(hit.length?hit.map(foodRow):[h('p',{class:'muted'},'見つかりません。「手入力」から登録できます。')]));
+    }
+  }
+  function draw(){
+    body.replaceChildren();
+    body.append(h('div',{class:'tabs'},
+      h('button',{'aria-pressed':tab==='search',onclick:()=>{tab='search';draw()}},'さがす'),
+      h('button',{'aria-pressed':tab==='custom',onclick:()=>{tab='custom';draw()}},'手入力')));
+    if(tab==='search'){
+      body.append(h('input',{id:'q',type:'search',placeholder:'食べ物の名前(例: ごはん、納豆)','aria-label':'食べ物を検索',value:q,
+        oninput:e=>{q=e.target.value;fill()}}),list);
+      fill();
+    }else{
+      const f=id=>h('input',{id,type:'number',inputmode:'decimal',min:'0',step:'any'});
+      body.append(h('div',{class:'grid'},
+        h('div',{class:'full'},h('label',{for:'cn'},'名前'),h('input',{id:'cn',type:'text',maxlength:'40',placeholder:'例: 手作りカレー'})),
+        h('div',null,h('label',{for:'ck'},'カロリー(kcal)'),f('ck')),
+        h('div',null,h('label',{for:'cp'},'たんぱく質(g)'),f('cp')),
+        h('div',null,h('label',{for:'cf'},'脂質(g)'),f('cf')),
+        h('div',null,h('label',{for:'cc'},'炭水化物(g)'),f('cc')),
+        h('div',null,h('label',{for:'cfi'},'食物繊維(g)'),f('cfi')),
+        h('div',null,h('label',{for:'cs'},'塩分(g)'),f('cs'))),
+        h('p',{class:'muted'},'栄養素は分かる範囲で構いません。空欄は0として計算します。'),
+        h('button',{class:'primary',onclick:()=>{
+          const g=id=>Math.max(0,parseFloat($('#'+id).value)||0);
+          const name=$('#cn').value.trim(),k=g('ck');
+          if(!name||!k){toast('名前とカロリーを入力してください');return}
+          const food={cat:'手入力',name,unit:'1回分',kcal:k,p:g('cp'),f:g('cf'),c:g('cc'),fi:g('cfi'),s:g('cs')};
+          const cix=S.custom.findIndex(x=>x.name===name);if(cix>=0)S.custom[cix]=food;else S.custom.push(food);
+          persist('custom',{list:S.custom});
+          addItem(food,meal);
+          closeSheet();
+        }},'記録する'));
+    }
+  }
+  draw();
+  window._sheetEsc=e=>{if(e.key==='Escape')closeSheet()};document.addEventListener('keydown',window._sheetEsc);
+  const qEl=body.querySelector('#q');if(qEl)qEl.focus();
+}
+
+function profileForm(first){
+  const p=S.profile||{sex:'f',age:30,h:165,w:60,act:1.375,goal:'lose'};
+  const opt=(arr,cur)=>arr.map(a=>h('option',{value:a[0],selected:String(a[0])===String(cur)},a[1]));
+  const n=(id,v,mn,mx)=>h('input',{id,type:'number',inputmode:'decimal',min:mn,max:mx,step:'any',value:v,required:true});
+  const form=h('form',{class:'card',onsubmit:e=>{
+    e.preventDefault();
+    const v=id=>parseFloat($('#'+id).value);
+    const twv=parseFloat($('#ptw').value);
+    const preg=$('#pmode').value==='preg', preW=parseFloat($('#ppre').value), due=$('#pdue').value;
+    const np={sex:$('#ps').value,age:v('pa'),h:v('ph'),w:v('pw'),act:parseFloat($('#pk').value),goal:$('#pg').value,tw:isNaN(twv)?null:twv,preg,preW:isNaN(preW)?null:preW,due:due||null};
+    if(!(np.age>=10&&np.age<=100&&np.h>=100&&np.h<=220&&np.w>=25&&np.w<=250)||(np.tw!=null&&!(np.tw>=25&&np.tw<=250))){toast('年齢・身長・体重を確認してください');return}
+    if(np.preg&&(!(np.preW>=25&&np.preW<=250)||!np.due)){toast('妊娠前の体重と出産予定日を入力してください');return}
+    S.profile=np;S.settings=false;saveProfile();render();
+  }},
+    h('h1',{style:'font-size:22px;margin-bottom:4px'},first?'はじめに目標を決めましょう':'目標の設定'),
+    h('p',{class:'muted',style:'margin:0 0 14px'},'入力した値から、1日の目標カロリーと栄養の目安を計算します。入力済みの数字は例です。'),
+    h('div',{class:'grid'},
+      h('div',null,h('label',{for:'ps'},'性別'),h('select',{id:'ps'},opt([['f','女性'],['m','男性']],p.sex))),
+      h('div',null,h('label',{for:'pa'},'年齢'),n('pa',p.age,10,100)),
+      h('div',null,h('label',{for:'ph'},'身長(cm)'),n('ph',p.h,100,220)),
+      h('div',null,h('label',{for:'pw'},'体重(kg)'),n('pw',p.w,25,250)),
+      h('div',{class:'full'},h('label',{for:'pk'},'普段の活動量'),h('select',{id:'pk'},opt(ACT,p.act))),
+      h('div',{class:'full'},h('label',{for:'pg'},'目的'),h('select',{id:'pg'},opt(GOAL,p.goal))),
+      h('div',{class:'full'},h('label',{for:'ptw'},'目標体重(kg・任意)'),h('input',{id:'ptw',type:'number',inputmode:'decimal',min:'25',max:'250',step:'0.1',value:p.tw||'',placeholder:'例: 60'})),
+      h('div',{class:'full'},h('label',{for:'pmode'},'モード'),h('select',{id:'pmode'},opt([['normal','通常'],['preg','妊娠中']],p.preg?'preg':'normal'))),
+      h('div',null,h('label',{for:'ppre'},'妊娠前の体重(kg)'),h('input',{id:'ppre',type:'number',inputmode:'decimal',min:'25',max:'250',step:'0.1',value:p.preW||'',placeholder:'妊娠中の方のみ'})),
+      h('div',null,h('label',{for:'pdue'},'出産予定日'),h('input',{id:'pdue',type:'date',value:p.due||''}))),
+    h('button',{class:'primary',type:'submit'},first?'この内容ではじめる':'保存'),
+    !first?h('button',{class:'ghost',type:'button',style:'width:100%;margin-top:8px',onclick:()=>{S.settings=false;render()}},'キャンセル'):null);
+  return form;
+}
+
+function backupCard(){
+  const fileInp=h('input',{type:'file',accept:'application/json',style:'display:none',onchange:e=>{
+    const file=e.target.files[0];if(!file)return;
+    file.text().then(txt=>{
+      try{
+        const o=JSON.parse(txt);
+        if(!o||typeof o!=='object'||(!o.days&&!o.profile))throw new Error('bad');
+        S.profile=o.profile||null;S.days=o.days||{};S.steps=o.steps||{};S.custom=o.custom||[];S.weights=o.weights||{};S.pregDays=o.pregDays||{};
+        saveLocal();if(col){saveProfile();for(const k in S.days)persist('d-'+k,{items:S.days[k],steps:S.steps[k]||0});if(S.custom.length)persist('custom',{list:S.custom});saveWeights();savePregDays()}
+        render();toast('バックアップを読み込みました');
+      }catch(err){toast('読み込めませんでした。バックアップファイルを確認してください')}
+    });
+  }});
+  let armed=false,armT=null;
+  const wipeBtn=h('button',{class:'ghost',style:'color:var(--warn)'},'記録をすべて消す');
+  wipeBtn.addEventListener('click',()=>{
+    if(!armed){armed=true;wipeBtn.textContent='本当に消しますか？ もう一度タップで実行';armT=setTimeout(()=>{armed=false;wipeBtn.textContent='記録をすべて消す'},4000);return}
+    clearTimeout(armT);S.profile=null;S.days={};S.steps={};S.custom=[];S.weights={};S.pregDays={};saveLocal();
+    if(col){persist('profile',null);persist('custom',{list:[]});persist('weights',{map:{}});persist('pregdays',{map:{}})}
+    render();toast('記録を消しました');
+  });
+  return h('section',{class:'card'},h('h2',null,'データのバックアップ'),
+    h('p',{class:'muted',style:'margin:0 0 10px'},'記録はこの端末に保存されます。機種変更やブラウザのデータ削除に備えて、ときどき書き出しておくと安心です。'),
+    h('div',{style:'display:flex;gap:8px;flex-wrap:wrap'},
+      h('button',{class:'ghost',onclick:()=>{
+        const blob=new Blob([JSON.stringify({profile:S.profile,days:S.days,steps:S.steps,custom:S.custom,weights:S.weights,pregDays:S.pregDays},null,2)],{type:'application/json'});
+        const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='gohan-techo-backup-'+ymd(new Date())+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+        toast('バックアップを書き出しました');
+      }},'書き出す'),
+      h('button',{class:'ghost',onclick:()=>fileInp.click()},'読み込む'),
+      wipeBtn),
+    fileInp);
+}
+function quickBar(){
+  let q=$('#quick');
+  if(!S.profile||S.settings){if(q)q.remove();return}
+  if(!q){q=h('div',{id:'quick',class:'quick'});document.body.append(q)}
+  q.replaceChildren(...MEALS.map(m=>h('button',{onclick:()=>openSheet(m[0])},m[1]+' ＋')));
+}
+function render(){
+  const root=$('#app');root.replaceChildren();
+  if(!S.loaded){root.append(h('p',{class:'muted',style:'padding-top:24px'},'読み込み中…'));return}
+  if(!S.profile||S.settings){const q0=$('#quick');if(q0)q0.remove();root.append(profileForm(!S.profile));return}
+  const lw=latestWeight(S.date), peff=lw?Object.assign({},S.profile,{w:lw.w}):S.profile;
+  const pi=pregInfo(S.date);
+  const g0=targets(peff),steps=S.steps[S.date]||0,burn=walkKcal(steps,peff);
+  const g=Object.assign({},g0,{kcal:g0.kcal+burn}),items=S.days[S.date]||[],t=sum(items);
+  const sc=items.length?score(t,g,peff.w):{total:0,parts:[]};
+  if(pi)g.kcal+=pi.kcalAdd;
+  root.append(dateBar(),summaryCard(g,t,sc,items,burn),pi?pregCard(pi):null,pi?pregNutCard(pi):null,stepsCard(steps,burn),weightCard());
+  if(items.length){root.append(adviceCard(sc),recCard(recommend(t,g,items),g,t))}
+  else root.append(h('section',{class:'card'},h('h2',null,'まず1品記録してみましょう'),
+    h('p',{class:'muted',style:'margin:0'},'下の食事の「＋ 追加」から選ぶだけです。記録すると、点数・改善ポイント・おすすめの食べ物が表示されます。')));
+  root.append(...mealsCard(items),weekCard(g0),backupCard());
+  quickBar();
+  root.append(h('p',{class:'note'},
+    '目標カロリーは基礎代謝(Mifflin-St Jeor式)×活動量から計算した目安です(基礎代謝 '+g.bmr+' kcal)。食品の値は1人前の概算で、医療上の指導に代わるものではありません。'
+    +(S.mode==='db'?'記録はアカウントに保存されます。':'記録はこの端末のブラウザに保存されます。')));
+  if(S.note)root.append(h('p',{class:'note',style:'color:var(--warn)'},S.note));
+}
+load();
+</script>
+
+
+</body>
+</html>
