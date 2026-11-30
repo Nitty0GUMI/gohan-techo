@@ -121,6 +121,10 @@ input,select{font:inherit;color:var(--ink);background:var(--bg);border:1px solid
 .week .col.sel small:last-child{color:var(--leaf);font-weight:700}
 .week .b{height:auto}
 
+.balrow{display:grid;grid-template-columns:3.2em 1fr auto;gap:4px 10px;align-items:center;margin-top:8px}
+.balrow .track{margin-top:0}
+.ballab{font-weight:700;font-size:14px}
+.balval{font-variant-numeric:tabular-nums;font-size:14px;font-weight:700}
 /* --- smartphone-first refinements --- */
 html{touch-action:manipulation;-webkit-text-size-adjust:100%}
 input,select{font-size:16px} /* 16px以上でiOSの自動ズームを防ぐ */
@@ -440,6 +444,28 @@ function mealsCard(items){
   });
 }
 const BABY=[[8,'約1g'],[10,'約4g'],[12,'約14g'],[14,'約43g'],[16,'約100g'],[18,'約190g'],[20,'約300g'],[22,'約430g'],[24,'約600g'],[26,'約760g'],[28,'約1,000g'],[30,'約1,300g'],[32,'約1,700g'],[34,'約2,100g'],[36,'約2,600g'],[38,'約3,000g'],[40,'約3,400g']];
+function balanceCard(t,g0,burn,pi){
+  const bmr=g0.bmr, tdee=Math.round(bmr*S.profile.act);
+  const life=tdee-bmr, burnTotal=tdee+burn;
+  const intake=Math.round(t.kcal), diff=intake-burnTotal;
+  const top=Math.max(intake,burnTotal,1)*1.08;
+  const row=(label,val,color)=>h('div',{class:'balrow'},
+    h('span',{class:'ballab'},label),
+    h('div',{class:'track'},h('div',{class:'fill',style:'width:'+Math.min(100,val/top*100)+'%;background:'+color})),
+    h('span',{class:'balval'},val.toLocaleString()+' kcal'));
+  const fatG=Math.round(Math.abs(diff)/7.2);
+  return h('section',{class:'card'},h('h2',null,'カロリー収支（摂取と消費）'),
+    row('摂取',intake,'var(--leaf)'),
+    row('消費',burnTotal,'#5B8DEF'),
+    h('p',{style:'margin:10px 0 0;font-weight:700;color:'+(diff>0?'var(--warn)':'var(--leaf)')},
+      diff>0?'今日は '+diff.toLocaleString()+' kcal のプラス（食べた方が多い）':diff<0?'今日は '+Math.abs(diff).toLocaleString()+' kcal のマイナス（消費の方が多い）':'今日は摂取と消費がちょうど同じ'),
+    h('p',{class:'muted',style:'margin:2px 0 0'},
+      'この差は脂肪 約'+fatG+' g 分に相当します。1日で体重がそのまま変わるわけではなく、続くと効いてきます。'),
+    h('p',{class:'muted',style:'margin:8px 0 0'},
+      '消費の内訳：基礎代謝 '+bmr.toLocaleString()+' ＋ 生活・運動 '+life.toLocaleString()+(burn?' ＋ 歩行 '+burn.toLocaleString():'')+' ＝ '+burnTotal.toLocaleString()+' kcal'),
+    h('p',{class:'muted',style:'margin:2px 0 0'},
+      '上の「目標」は、この消費をもとに目的に合わせて調整した「食べていい量」です'+(pi?'（妊娠の付加 +'+pi.kcalAdd+' kcal を含みます）':'')+'。消費は推定値なので、体重の動きと合わせて見てください。'));
+}
 function pregInfo(dateStr){
   const p=S.profile;
   if(!p||!p.preg||!p.due||!p.preW)return null;
@@ -780,7 +806,7 @@ function render(){
   const g=Object.assign({},g0,{kcal:g0.kcal+burn}),items=S.days[S.date]||[],t=sum(items);
   const sc=items.length?score(t,g,peff.w):{total:0,parts:[]};
   if(pi)g.kcal+=pi.kcalAdd;
-  root.append(dateBar(),summaryCard(g,t,sc,items,burn),pi?pregCard(pi):null,pi?pregNutCard(pi):null,stepsCard(steps,burn),weightCard());
+  root.append(dateBar(),summaryCard(g,t,sc,items,burn),balanceCard(t,g0,burn,pi),pi?pregCard(pi):null,pi?pregNutCard(pi):null,stepsCard(steps,burn),weightCard());
   if(items.length){root.append(adviceCard(sc),recCard(recommend(t,g,items),g,t))}
   else root.append(h('section',{class:'card'},h('h2',null,'まず1品記録してみましょう'),
     h('p',{class:'muted',style:'margin:0'},'下の食事の「＋ 追加」から選ぶだけです。記録すると、点数・改善ポイント・おすすめの食べ物が表示されます。')));
